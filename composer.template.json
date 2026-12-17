@@ -35,7 +35,7 @@
         },
         {
             "type": "composer",
-            "url": "https://jengo.repo.repman.io",
+            "url": "https://pricore.ocim.com/jengo",
             "exclude": ["wpackagist-plugin/*", "wpackagist-theme/*", "jengo-control/*"]
         },
         {
@@ -56,12 +56,6 @@
             "johnpbloch/wordpress-core-installer": true,
             "jengo-agency/jblank-composer-plugin": true,
             "jen-go/wp-muplugin-loader": true
-        },
-        "http-basic": {
-            "jengo.repo.repman.io": {
-                "username": "token",
-                "password": "xxx"
-            }
         }
     },
     "autoload": {

@@ -11,7 +11,7 @@ Preserve established file hierarchy: WordPress core in /wp/, themes in wp-conten
 Handle wp-config.php with proper constant definitions (WP_HOME, WP_SITEURL, WP_CONTENT_DIR, ABSPATH). Maintain composer.json structure with johnpbloch/wordpress dependency and jengo-agency theme repositories. Preserve database credentials and authentication salts during modifications.
 
 ## Development Workflow
-Work with Composer-based dependency management for WordPress core, themes, and plugins. Support both interactive and non-interactive setup modes. Maintain Repman token configuration for private repositories.
+Work with Composer-based dependency management for WordPress core, themes, and plugins. Support both interactive and non-interactive setup modes. Maintain Pricore token configuration (global auth.json) for private repositories.
 
 ## Code Standards
 Ensure PHP 8.0+ compatibility with robust error handling and graceful fallbacks. Use phased execution approach (Composer setup → wp-config → verification). Implement comprehensive validation before applying fixes.
