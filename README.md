@@ -17,7 +17,7 @@ Run it via curl directly on the server — no git clone needed.
 
 If no flag is given, a help message is displayed.
 
-`--fix` asks questions (theme repo, website URL, Repman token, ...). Running it
+`--fix` asks questions (theme repo, website URL, Pricore token, ...). Running it
 non-interactively (e.g. piped from `curl`) without `--website` would silently
 apply guessed defaults instead of your real setup, so the script refuses and
 explains how to proceed instead.
@@ -32,7 +32,7 @@ curl -o shell-setup.php https://raw.githubusercontent.com/jengo-agency/jblank-co
 # Audit only (safe, no changes)
 php shell-setup.php --check
 
-# Full setup / repair — prompts for theme repo, website URL, Repman token, etc.
+# Full setup / repair — prompts for theme repo, website URL, Pricore token, etc.
 php shell-setup.php --fix
 ```
 

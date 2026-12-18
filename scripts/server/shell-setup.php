@@ -329,7 +329,7 @@ function run_phase_1(array $user_input): array {
     // Composer setup pipeline
     $composer_data = check_composer_json($mode);
     $composer_data = check_wp_dependency($composer_data, $mode);
-    $composer_data = check_repman($composer_data, $mode);
+    $composer_data = check_pricore($composer_data, $mode);
     $composer_data = check_repository($composer_data, $user_input, $mode);
 
     if ($mode === 'fix') {
@@ -1689,32 +1689,113 @@ function check_wp_dependency($composer_data, $mode) {
     return $composer_data;
 }
 
-function check_repman($composer_data, $mode) {
+const PRICORE_HOST = 'pricore.ocim.com';
+const PRICORE_URL = 'https://pricore.ocim.com/jengo';
+const REPMAN_HOST = 'jengo.repo.repman.io';
+
+/**
+ * Private jengo-agency packages come from Pricore.
+ * - composer.json must point to Pricore (an old Repman entry is migrated in fix mode).
+ * - The token lives in Composer's global auth.json, never in composer.json
+ *   (composer.json sits in the web root and in git).
+ */
+function check_pricore($composer_data, $mode) {
     global $website_arg;
-    $token_configured = isset($composer_data['config']['http-basic']['jengo.repo.repman.io']['password']) &&
-                      !empty($composer_data['config']['http-basic']['jengo.repo.repman.io']['password']) &&
-                      $composer_data['config']['http-basic']['jengo.repo.repman.io']['password'] !== 'xxx';
 
-    if (!$token_configured) {
-        output_error("Repman token not configured.");
-        if ($mode === 'check') {
-
-        } else {
-            $is_interactive = is_interactive() && $website_arg === null;
-            if ($is_interactive) {
-                echo "Please enter your Repman token: ";
+    // 1. Repository URL
+    $has_pricore = false;
+    $has_repman = false;
+    foreach (($composer_data['repositories'] ?? []) as $i => $repo) {
+        $url = is_array($repo) ? rtrim($repo['url'] ?? '', '/') : '';
+        if ($url === PRICORE_URL) {
+            $has_pricore = true;
+        } elseif (str_contains($url, REPMAN_HOST)) {
+            $has_repman = true;
+            if ($mode === 'fix') {
+                $composer_data['repositories'][$i]['url'] = PRICORE_URL;
+                $has_pricore = true;
             }
-            $token = $is_interactive ? trim(fgets(STDIN)) : getenv('WP_SETUP_REPMAN_TOKEN');
-
-            if (empty($token)) {
-                output_error("Repman token not provided. Halting. Please set WP_SETUP_REPMAN_TOKEN or run interactively.");
-                exit(1);
-            }
-            $composer_data['config']['http-basic']['jengo.repo.repman.io'] = ['username' => 'token', 'password' => $token];
-            output_success("Repman token configured successfully.");
         }
     }
+    if ($has_repman) {
+        $mode === 'fix'
+            ? output_success("Repman repository replaced by Pricore.")
+            : output_error("composer.json still uses Repman: run with --fix to switch to Pricore.");
+    } elseif (!$has_pricore) {
+        output_error("Pricore repository missing from composer.json.");
+    } else {
+        output_success("Pricore repository configured.");
+    }
+
+    // 2. No token in composer.json
+    if (isset($composer_data['config']['http-basic'][REPMAN_HOST]) || isset($composer_data['config']['http-basic'][PRICORE_HOST])) {
+        if ($mode === 'fix') {
+            unset($composer_data['config']['http-basic'][REPMAN_HOST], $composer_data['config']['http-basic'][PRICORE_HOST]);
+            if (empty($composer_data['config']['http-basic'])) {
+                unset($composer_data['config']['http-basic']);
+            }
+            output_success("Registry token removed from composer.json (it belongs in the global auth.json).");
+        } else {
+            output_error("A registry token is stored in composer.json: run with --fix to remove it.");
+        }
+    }
+
+    // 3. Token in the global auth.json
+    $home = trim((string) shell_exec('composer config --global home 2>/dev/null'));
+    $auth_file = $home . '/auth.json';
+    $auth = is_file($auth_file) ? json_decode((string) file_get_contents($auth_file)) : new stdClass();
+    if (!is_object($auth)) {
+        output_error("Cannot read $auth_file.");
+        return $composer_data;
+    }
+    $current = $auth->{'http-basic'}->{PRICORE_HOST}->password ?? '';
+    if ($current !== '' && pricore_token_works($current)) {
+        output_success("Pricore token configured and accepted.");
+        return $composer_data;
+    }
+    output_error($current === '' ? "Pricore token not configured." : "Pricore token refused by Pricore.");
+    if ($mode === 'check') {
+        return $composer_data;
+    }
+
+    $is_interactive = is_interactive() && $website_arg === null;
+    if ($is_interactive) {
+        echo "Pricore token for this site (Pricore > Settings > Access tokens): ";
+    }
+    $token = $is_interactive ? trim((string) fgets(STDIN)) : (string) getenv('WP_SETUP_PRICORE_TOKEN');
+    if ($token === '') {
+        output_error("Pricore token not provided. Halting. Please set WP_SETUP_PRICORE_TOKEN or run interactively.");
+        exit(1);
+    }
+    if (!pricore_token_works($token)) {
+        output_error("Pricore refused this token. Halting.");
+        exit(1);
+    }
+    if (!isset($auth->{'http-basic'}) || !is_object($auth->{'http-basic'})) {
+        $auth->{'http-basic'} = new stdClass();
+    }
+    $auth->{'http-basic'}->{PRICORE_HOST} = ['username' => 'token', 'password' => $token];
+    if (!is_dir($home)) {
+        mkdir($home, 0700, true);
+    }
+    $old_umask = umask(0077);
+    $written = file_put_contents($auth_file . '.tmp', json_encode($auth, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)) !== false
+        && rename($auth_file . '.tmp', $auth_file);
+    umask($old_umask);
+    $written ? output_success("Pricore token saved in $auth_file.") : output_error("Could not write $auth_file.");
+
     return $composer_data;
+}
+
+function pricore_token_works(string $token): bool {
+    $ch = curl_init(PRICORE_URL . '/packages.json');
+    curl_setopt_array($ch, [
+        CURLOPT_USERPWD => 'token:' . $token,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 20,
+    ]);
+    curl_exec($ch);
+    return curl_getinfo($ch, CURLINFO_HTTP_CODE) === 200;
 }
 
 function check_repository($composer_data, $user_input, $mode) {
